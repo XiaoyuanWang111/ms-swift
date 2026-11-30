@@ -167,6 +167,36 @@ class TestMegatronArgs(unittest.TestCase):
         self.assertIs(args.kl_in_reward, False)
         self.assertEqual(args.scale_rewards, 'group')
 
+    def test_rollout_correction_rejects_sampling_transform(self):
+        """Rollout corrections are rejected with truncated sampling or a repetition penalty.
+
+        Megatron GRPO rollouts (colocate, server and Ray) store vLLM processed
+        logprobs, which include top_p / top_k / repetition_penalty, while the
+        trainer recomputes full-vocabulary logprobs, so ``old - rollout`` would
+        carry the sampling transform at every token.
+        """
+        self._skip_if_no_megatron()
+
+        cls = self.MegatronRLHFArguments
+        transforms = [{'top_p': 0.9}, {'top_k': 50}, {'repetition_penalty': 1.1}, {}]
+        corrections = [{'rollout_importance_sampling_mode': 'token_truncate'}, {'off_policy_sequence_mask_delta': 0.01}]
+        for transform in transforms:
+            for correction in corrections:
+                with self.subTest(**transform, **correction):
+                    args = cls.__new__(cls)
+                    for field in dataclasses.fields(cls):
+                        if field.default is not dataclasses.MISSING:
+                            setattr(args, field.name, field.default)
+                        elif field.default_factory is not dataclasses.MISSING:
+                            setattr(args, field.name, field.default_factory())
+                    for key, value in {**transform, **correction}.items():
+                        setattr(args, key, value)
+                    if transform:
+                        with self.assertRaisesRegex(ValueError, 'kept probability mass'):
+                            args._init_grpo()
+                    else:
+                        args._init_grpo()
+
 
 if __name__ == '__main__':
     unittest.main()

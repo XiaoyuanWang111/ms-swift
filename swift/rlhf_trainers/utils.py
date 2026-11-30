@@ -819,6 +819,52 @@ def check_rollout_truncation_config(template: Template, server_cfg: Dict[str, An
             'mm_processor_kwargs) on both sides.')
 
 
+def check_rollout_correction_sampling(args) -> None:
+    """Reject rollout corrections whose log-ratio would contain the sampling transform.
+
+    vLLM rollouts return processed log-probs: the log-probs of the distribution each token was sampled from, after
+    ``repetition_penalty``, ``temperature``, ``min_p``, ``top_k``/``top_p`` and structured outputs. The trainer
+    recomputes the old log-probs over the full vocabulary with only ``temperature`` applied. With truncation,
+    structured outputs or a repetition penalty, ``old - rollout`` therefore carries the log of the kept probability
+    mass (or the penalty) at every token, which the rollout importance sampling modes and the off-policy sequence
+    mask would treat as training-inference mismatch. Call this only when the rollout log-probs come from vLLM.
+    """
+    transforms = []
+    top_p = getattr(args, 'top_p', None)
+    top_k = getattr(args, 'top_k', None)
+    min_p = getattr(args, 'min_p', None)
+    repetition_penalty = getattr(args, 'repetition_penalty', None)
+    if top_p is not None and top_p < 1.0:
+        transforms.append(f'top_p={top_p}')
+    if top_k is not None and top_k > 0:
+        transforms.append(f'top_k={top_k}')
+    if min_p is not None and min_p > 0.0:
+        transforms.append(f'min_p={min_p}')
+    if repetition_penalty is not None and repetition_penalty != 1.0:
+        transforms.append(f'repetition_penalty={repetition_penalty}')
+    if getattr(args, 'structured_outputs_regex', None):
+        transforms.append('structured_outputs_regex')
+    if not transforms:
+        return
+
+    corrections = []
+    if getattr(args, 'rollout_importance_sampling_mode', None) is not None:
+        corrections.append(f'rollout_importance_sampling_mode={args.rollout_importance_sampling_mode!r}')
+    if getattr(args, 'off_policy_sequence_mask_delta', None) is not None:
+        corrections.append(f'off_policy_sequence_mask_delta={args.off_policy_sequence_mask_delta}')
+    transforms = ', '.join(transforms)
+    reason = (f'the vLLM rollout log-probs are taken after {transforms}, but the trainer recomputes the old '
+              'log-probs over the full vocabulary with only the temperature applied, so the rollout log-ratio also '
+              'contains the log of the kept probability mass (or of the penalty) at every token.')
+    if corrections:
+        raise ValueError(f'{" and ".join(corrections)} cannot be used with {transforms}: {reason} For training '
+                         'rollouts, use top_p=1.0, top_k=-1, min_p=0.0, repetition_penalty=1.0 and no '
+                         'structured_outputs_regex, or disable the correction.')
+    if getattr(args, 'log_rollout_offpolicy_metrics', False):
+        get_logger().warning(f'log_rollout_offpolicy_metrics: {reason} The rollout_correction/ metrics include '
+                             'that term and do not measure the training-inference mismatch alone.')
+
+
 def replace_assistant_response_with_ids(messages: 'Messages',
                                         completion_ids: List[Union[int, List[int]]],
                                         loss_mask: Optional[List[List[int]]] = None,

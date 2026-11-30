@@ -228,6 +228,10 @@ Where:
 - $\pi_{\text{old}}$ preferentially uses `rollout_per_token_logps` (logprobs from rollout/behavior policy); if unavailable, falls back to `old_per_token_logps`
 - $\tau$ is the user-set threshold (`--off_policy_sequence_mask_delta`, default None = disabled)
 
+## Sampling Parameters
+
+The rollout logprobs are vLLM's processed logprobs: they belong to the distribution each token was sampled from, after `repetition_penalty`, `temperature`, `min_p`, `top_k`/`top_p` and `structured_outputs_regex`. The training side recomputes the logprobs over the full vocabulary with only `temperature` applied. With `top_p < 1`, `top_k > 0`, `min_p > 0`, structured outputs or `repetition_penalty != 1`, the ratio $\pi_\theta / \pi_{\text{vLLM}}$ therefore contains the kept probability mass (or the penalty) at every token, even when both sides compute exactly the same model, and the corrections above would treat it as training-inference mismatch. For this reason `--rollout_importance_sampling_mode` and `--off_policy_sequence_mask_delta` raise an error with these settings; use `--top_p 1.0 --top_k -1 --min_p 0.0 --repetition_penalty 1.0` for training rollouts. With only `--log_rollout_offpolicy_metrics true`, a warning is logged and the metrics include this term.
+
 ## References
 
 1. https://yingru.notion.site/When-Speed-Kills-Stability-Demystifying-RL-Collapse-from-the-Training-Inference-Mismatch-271211a558b7808d8b12d403fd15edda

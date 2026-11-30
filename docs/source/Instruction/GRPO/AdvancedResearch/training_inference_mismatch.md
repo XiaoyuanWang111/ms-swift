@@ -230,6 +230,10 @@ $$
 - $\pi_{\text{old}}$ 优先使用 `rollout_per_token_logps`（rollout/行为策略的 logprobs），若不存在则使用 `old_per_token_logps`
 - $\tau$ 是用户设置的阈值（`--off_policy_sequence_mask_delta`，默认 None 表示关闭）
 
+## 采样参数
+
+rollout logprobs 是 vLLM 的 processed logprobs：它们对应每个 token 实际被采样的分布，即经过 `repetition_penalty`、`temperature`、`min_p`、`top_k`/`top_p` 和 `structured_outputs_regex` 处理之后的分布。训练侧只除以 `temperature`，并在整个词表上重新计算 logprobs。因此在 `top_p < 1`、`top_k > 0`、`min_p > 0`、使用 structured outputs 或 `repetition_penalty != 1` 时，即使两侧计算的是完全相同的模型，比值 $\pi_\theta / \pi_{\text{vLLM}}$ 在每个 token 上也会包含被保留的概率质量（或惩罚项），上述校正会把它当作训推不一致。因此在这些设置下，`--rollout_importance_sampling_mode` 和 `--off_policy_sequence_mask_delta` 会直接报错；训练 rollout 请使用 `--top_p 1.0 --top_k -1 --min_p 0.0 --repetition_penalty 1.0`。如果只设置了 `--log_rollout_offpolicy_metrics true`，会打印警告，相关指标中包含这一项。
+
 
 参考资料
 

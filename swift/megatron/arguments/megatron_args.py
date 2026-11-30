@@ -456,6 +456,9 @@ class RLHFMegatronArgumentsMixin:
                 logger.info(f'Auto-configured soft_max_length = max_completion_length {self.max_completion_length}')
         if not self.use_ray:
             assert self.use_vllm, 'use_vllm must be True for Megatron GRPO'
+        # Both the colocate/server rollouts and the Ray rollout engine return vLLM processed log-probs.
+        from swift.rlhf_trainers.utils import check_rollout_correction_sampling
+        check_rollout_correction_sampling(self)
 
         # Mirror deploy_args: gym_env implies use_gym_env unless the user said otherwise.
         if self.use_gym_env is None and self.gym_env is not None:

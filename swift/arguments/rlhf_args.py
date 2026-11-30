@@ -568,6 +568,10 @@ class RLHFArguments(TeacherModelArguments, GRPOArguments, PPOArguments, RewardMo
         if self.async_generate and self.multi_turn_scheduler is not None:
             raise NotImplementedError('Currently, async_generate is not supported with multi-turn functionality.')
 
+        if self.use_vllm:
+            from swift.rlhf_trainers.utils import check_rollout_correction_sampling
+            check_rollout_correction_sampling(self)
+
         self._check_opd_rl()
         self._check_rlsd()
         self._check_sdar()
